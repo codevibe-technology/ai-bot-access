@@ -1,4 +1,5 @@
 import { CATEGORY_LABEL, type Bot, type BotCategory } from './bots.js';
+import type { CertReport } from './cert.js';
 import { PROBLEM_VERDICTS, type BotResult, type Report, type Verdict } from './check.js';
 import type { LogReport } from './logs.js';
 import type { PreviewCheck } from './preview.js';
@@ -17,6 +18,7 @@ function paint(on: boolean) {
 }
 
 const HELP_URL = 'https://codevibe.in/tools/ai-bot-access?utm_source=cli';
+const CERT_URL = 'https://codevibe.in/tools/chrome-certificate-checker?utm_source=cli';
 
 const SYMBOL: Record<Verdict, string> = {
   allowed: '✓',
@@ -100,6 +102,42 @@ function formatPreview(p: PreviewCheck, c: ReturnType<typeof paint>): string[] {
   return out;
 }
 
+const CERT_HEAD = 'HTTPS certificate';
+const CERT_DATES = 'Chrome, Edge, Apple: 15 Mar 2027 · Windows: 23 Feb 2027';
+
+function certLines(cert: CertReport, c: ReturnType<typeof paint>): string[] {
+  const out: string[] = ['', `${c('bold', CERT_HEAD)}  ${c('gray', CERT_DATES)}`];
+  if (cert.status === 'unreachable') {
+    out.push(`  ${c('yellow', '?')} ${wrap(cert.problem ?? 'Could not open a TLS connection.', 86, '    ')}`);
+    return out;
+  }
+  for (const x of cert.chain) {
+    const style: Style = x.p256Ca ? 'red' : 'gray';
+    out.push(`  ${c('gray', pad(x.role, 14))}${pad(x.subject, 34)}${c(style, x.key + (x.p256Ca ? '  P-256 CA key' : ''))}${x.fromStore ? c('gray', '  (from root store)') : ''}`);
+  }
+  const facts = [cert.issuerOrg, typeof cert.daysLeft === 'number' ? `expires in ${cert.daysLeft} days` : undefined].filter(Boolean).join(' · ');
+  if (cert.status === 'safe') {
+    out.push(`  ${c('green', '✓')} No P-256 certificate authority in the chain, so the 2027 changes do not affect it.${facts ? c('gray', `  ${facts}`) : ''}`);
+  } else if (cert.status === 'affected') {
+    out.push(
+      `  ${c('red', '✗')} ${wrap(`${cert.p256Cas.join(', ')} ${cert.p256Cas.length > 1 ? 'have' : 'has'} a P-256 key. From 15 March 2027 Chrome and Edge show a full-page warning for this chain and Apple devices stop trusting it (Windows from 23 February 2027). Get a certificate from an RSA or P-384 chain before then; certificates issued earlier are not exempt.`, 86, '    ')}`,
+    );
+    if (facts) out.push(`    ${c('gray', facts)}`);
+  } else {
+    out.push(`  ${c('red', '✗')} ${wrap(`${cert.problem} Browsers may already show a warning.`, 86, '    ')}`);
+    if (cert.p256Cas.length) out.push(`    ${wrap(`Also: ${cert.p256Cas.join(', ')} has a P-256 key, which Chrome, Edge and Apple stop trusting on 15 March 2027.`, 86, '    ')}`);
+  }
+  return out;
+}
+
+/** A certificate report on its own (ai-bot-access cert <url>). */
+export function formatCert(cert: CertReport, opts: FormatOptions): string {
+  const c = paint(opts.color);
+  const out = [`${c('bold', 'ai-bot-access')} ${c('gray', VERSION)}  ${c('cyan', `${cert.host}${cert.port === 443 ? '' : `:${cert.port}`}`)}`, ...certLines(cert, c).slice(1)];
+  if (cert.status === 'affected' || cert.status === 'invalid') out.push('', c('gray', `Check any site in your browser: ${CERT_URL}`));
+  return out.join('\n');
+}
+
 export function formatReport(report: Report, opts: FormatOptions): string {
   const c = paint(opts.color);
   const out: string[] = [];
@@ -125,6 +163,7 @@ export function formatReport(report: Report, opts: FormatOptions): string {
   }
 
   if (report.preview) out.push(...formatPreview(report.preview, c));
+  if (report.cert) out.push(...certLines(report.cert, c));
 
   const problems = report.results.filter((r) => PROBLEM_VERDICTS.includes(r.verdict) && !r.unconfirmed);
   const toConfirm = report.results.filter((r) => r.unconfirmed);
@@ -138,6 +177,8 @@ export function formatReport(report: Report, opts: FormatOptions): string {
     `${allowed} allowed`,
     toConfirm.length ? c('yellow', `${toConfirm.length} to confirm`) : undefined,
     deliberate.length ? c('yellow', `${deliberate.length} blocked in robots.txt`) : undefined,
+    report.cert?.status === 'affected' ? c('red', 'certificate: P-256 CA, warning from 15 Mar 2027') : undefined,
+    report.cert?.status === 'invalid' ? c('red', 'certificate problem') : undefined,
   ].filter(Boolean);
   out.push(c('bold', 'Result  ') + tally.join(c('gray', '  ·  ')));
 

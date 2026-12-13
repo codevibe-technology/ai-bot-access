@@ -1,7 +1,7 @@
 {
   "name": "ai-bot-access",
   "version": "0.2.0",
-  "description": "Can ChatGPT, Claude, Google and LinkedIn actually read your site? Checks 24 AI, search and link-preview bots against robots.txt and your real server, checks your share preview, verifies bot IPs and reads access logs.",
+  "description": "Can ChatGPT, Claude, Google and LinkedIn actually read your site? Checks 24 AI, search and link-preview bots against robots.txt and your real server, checks your share preview and your HTTPS certificate chain (the 2027 P-256 change in Chrome, Edge and Apple), verifies bot IPs and reads access logs.",
   "keywords": [
     "robots.txt",
     "ai crawlers",
@@ -18,6 +18,13 @@
     "verify bot ip",
     "fake bots",
     "access logs",
+    "ssl",
+    "tls",
+    "certificate",
+    "certificate chain",
+    "p-256",
+    "ecdsa",
+    "chrome",
     "geo",
     "aeo",
     "seo",

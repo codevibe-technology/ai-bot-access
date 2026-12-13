@@ -1,6 +1,7 @@
 import { BROWSER_USER_AGENT, selectBots, type Bot } from './bots.js';
 import { detectHosting, suggestFixes, type Fix, type Hosting } from './fixes.js';
 import { detectChallenge, indexingDirectives, request, type HttpResult } from './http.js';
+import { checkCertificateChain, type CertReport } from './cert.js';
 import { checkPreview, parsePreviewTags, type PreviewCheck } from './preview.js';
 import { isAllowed, parseRobots, type ParsedRobots, type RobotsDecision } from './robots.js';
 
@@ -75,6 +76,8 @@ export interface Report {
   results: BotResult[];
   /** Share preview (Open Graph / Twitter Card), when checked. */
   preview?: PreviewCheck;
+  /** HTTPS certificate chain (P-256 CA keys, problems that already fail), for https URLs. */
+  cert?: CertReport;
   /** Suggested fixes for the problems found. */
   fixes: Fix[];
   /** Where to look on the detected host or CDN, when a fix needs it. */
@@ -92,6 +95,8 @@ export interface CheckOptions {
   delayMs?: number;
   /** Check the share preview (og:title, og:image...). Default true. */
   preview?: boolean;
+  /** Check the HTTPS certificate chain for P-256 CA keys (https URLs only). Default true. */
+  cert?: boolean;
   /** Called after each bot is checked, for progress output. */
   onResult?: (result: BotResult) => void;
 }
@@ -136,6 +141,10 @@ export async function checkAiBotAccess(target: string, options: CheckOptions = {
   const timeoutMs = options.timeoutMs ?? 15000;
   const delayMs = options.delayMs ?? 250;
   const bots = selectBots(options.bots);
+
+  // The certificate check runs alongside the bot checks: one TLS connection.
+  const certPromise =
+    options.cert !== false && url.protocol === 'https:' ? checkCertificateChain(pageUrl, { timeoutMs }) : undefined;
 
   // Baseline: what a normal browser gets.
   const basePageRaw = await request(pageUrl, { userAgent: BROWSER_USER_AGENT, timeoutMs, browserHeaders: true, maxBytes: PAGE_BYTES });
@@ -216,6 +225,8 @@ export async function checkAiBotAccess(target: string, options: CheckOptions = {
       .map((r) => ({ bot: r.bot, line: r.robots.decision?.rule?.line, pattern: r.robots.decision?.rule?.pattern, byToken: r.robots.decision?.matchedBy === 'token' })),
   });
 
+  const cert = certPromise ? await certPromise : undefined;
+
   return {
     url: pageUrl,
     checkedAt: new Date().toISOString(),
@@ -224,6 +235,7 @@ export async function checkAiBotAccess(target: string, options: CheckOptions = {
     sitemaps: baseParsed?.sitemaps ?? [],
     results,
     preview,
+    cert,
     fixes: plan.fixes,
     whereToLook: plan.whereToLook,
     summary,
