@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## Unreleased
 
+### Changed
+
+- README banner updated for 0.3: both commands (page check and `cert`) and a certificate chain example beside the bot list. npm shows the same image, since it reads the README images from the repository.
+
 ## [0.3.0] - 2026-12-13
 
 ### Added

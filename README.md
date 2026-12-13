@@ -1,5 +1,5 @@
 <p align="center">
-  <img src=".github/assets/banner.png" alt="ai-bot-access: your robots.txt says yes, your server might say no" width="100%">
+  <img src=".github/assets/banner.png" alt="ai-bot-access 0.3: can bots read your site, and will browsers still trust it in 2027? npx ai-bot-access https://your-site.com checks 24 bots; npx ai-bot-access cert your-site.com checks the HTTPS certificate chain for the P-256 change" width="100%">
 </p>
 
 <p align="center">
