@@ -103,7 +103,7 @@ function formatPreview(p: PreviewCheck, c: ReturnType<typeof paint>): string[] {
 }
 
 const CERT_HEAD = 'HTTPS certificate';
-const CERT_DATES = 'Chrome, Edge, Apple: 15 Mar 2027 · Windows: 23 Feb 2027';
+const CERT_DATES = 'Chrome, Edge, Firefox, Apple: 15 Mar 2027 · Windows: 23 Feb 2027';
 
 function certLines(cert: CertReport, c: ReturnType<typeof paint>): string[] {
   const out: string[] = ['', `${c('bold', CERT_HEAD)}  ${c('gray', CERT_DATES)}`];
@@ -120,12 +120,12 @@ function certLines(cert: CertReport, c: ReturnType<typeof paint>): string[] {
     out.push(`  ${c('green', '✓')} No P-256 certificate authority in the chain, so the 2027 changes do not affect it.${facts ? c('gray', `  ${facts}`) : ''}`);
   } else if (cert.status === 'affected') {
     out.push(
-      `  ${c('red', '✗')} ${wrap(`${cert.p256Cas.join(', ')} ${cert.p256Cas.length > 1 ? 'have' : 'has'} a P-256 key. From 15 March 2027 Chrome and Edge show a full-page warning for this chain and Apple devices stop trusting it (Windows from 23 February 2027). Get a certificate from an RSA or P-384 chain before then; certificates issued earlier are not exempt.`, 86, '    ')}`,
+      `  ${c('red', '✗')} ${wrap(`${cert.p256Cas.join(', ')} ${cert.p256Cas.length > 1 ? 'have' : 'has'} a P-256 key. From 15 March 2027 Chrome, Edge and Firefox show a full-page warning for this chain and Apple devices stop trusting it (Windows from 23 February 2027). Get a certificate from an RSA or P-384 chain before then; certificates issued earlier are not exempt.`, 86, '    ')}`,
     );
     if (facts) out.push(`    ${c('gray', facts)}`);
   } else {
     out.push(`  ${c('red', '✗')} ${wrap(`${cert.problem} Browsers may already show a warning.`, 86, '    ')}`);
-    if (cert.p256Cas.length) out.push(`    ${wrap(`Also: ${cert.p256Cas.join(', ')} has a P-256 key, which Chrome, Edge and Apple stop trusting on 15 March 2027.`, 86, '    ')}`);
+    if (cert.p256Cas.length) out.push(`    ${wrap(`Also: ${cert.p256Cas.join(', ')} has a P-256 key, which Chrome, Edge, Firefox and Apple stop trusting on 15 March 2027.`, 86, '    ')}`);
   }
   return out;
 }

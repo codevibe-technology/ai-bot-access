@@ -15,7 +15,7 @@ Usage
   npx ai-bot-access <url> [options]          check a page with every bot
   npx ai-bot-access verify <ip> [options]    is this IP really GPTBot, Googlebot...?
   npx ai-bot-access logs <file...> [options] which bots really visited, and what they got
-  npx ai-bot-access cert <url...> [options]  will Chrome, Edge and Apple keep trusting the HTTPS certificate?
+  npx ai-bot-access cert <url...> [options]  will browsers keep trusting the HTTPS certificate?
 
 Check options
   --bots <list>     Bot ids, robots tokens, operators or groups: ai, search, social
@@ -33,8 +33,8 @@ Verify options
 
 Cert options
   --port <n>        Port to connect to (default 443, or the port in the URL)
-  Flags any certificate authority in the chain with an ECDSA P-256 key: Chrome, Edge and
-  Apple stop trusting them on 15 March 2027, Windows on 23 February 2027.
+  Flags any certificate authority in the chain with an ECDSA P-256 key: Chrome, Edge,
+  Firefox and Apple stop trusting them on 15 March 2027, Windows on 23 February 2027.
 
 Logs options
   --no-verify       Do not check bot IPs against the published lists

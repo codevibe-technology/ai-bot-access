@@ -41,7 +41,7 @@
 npx ai-bot-access https://your-site.com                          # can every bot read this page?
 npx ai-bot-access verify 20.171.206.10 --ua "GPTBot/1.4"          # is this request really GPTBot?
 npx ai-bot-access logs /var/log/nginx/access.log                 # what did the real bots get?
-npx ai-bot-access cert your-site.com api.your-site.com           # will Chrome, Edge and Apple keep trusting the certificate?
+npx ai-bot-access cert your-site.com api.your-site.com           # will browsers keep trusting the certificate?
 ```
 
 No install, no API key, no account, zero dependencies. Needs Node.js 18.17 or newer.
@@ -74,7 +74,7 @@ And once per page:
 | | Check | Why it matters |
 | --- | --- | --- |
 | 3 | **Share preview** | `og:title`, `og:description`, `og:image` (downloaded: status, type, size, dimensions) and `twitter:card`. Link-preview bots that get a page without `og:image` while a browser's copy has one are flagged. |
-| 4 | **HTTPS certificate chain** | Every certificate authority in the chain, with its key type. One with an ECDSA P-256 key is flagged: Chrome, Edge and Apple stop trusting those on 15 March 2027, Windows on 23 February 2027. Also catches certificates that already fail (expired, wrong name, missing intermediate). See [below](#check-your-https-certificate-chain). |
+| 4 | **HTTPS certificate chain** | Every certificate authority in the chain, with its key type. One with an ECDSA P-256 key is flagged: Chrome, Edge, Firefox and Apple stop trusting those on 15 March 2027, Windows on 23 February 2027. Also catches certificates that already fail (expired, wrong name, missing intermediate). See [below](#check-your-https-certificate-chain). |
 | 5 | **Your host or CDN** | Recognised from response headers (Cloudflare, Vercel, Netlify, Hostinger, Akamai, Fastly, CloudFront, Sucuri, WP Engine, Kinsta, SiteGround, Shopify, Wix, Squarespace), so the fixes point at the right settings page. |
 
 ### Supported bots
@@ -185,7 +185,7 @@ Reads nginx and Apache "combined" logs and JSON lines (Cloudflare Logpush, Verce
 
 ## Check your HTTPS certificate chain
 
-On 3 December 2026 Google said Chrome will stop trusting certificate authority keys that use **ECDSA P-256** from **15 March 2027**, with a full-page warning for affected sites ([Google](https://blog.google/security/keeping-https-connections-safe-in-chrome/)). Microsoft Edge and WebView2 apps follow by the same date ([Microsoft](https://blogs.windows.com/msedgedev/2026/12/04/post-quantum-certificate-changes-coming-to-microsoft-edge/)), Apple's root program blocks P-256 CA certificates on 15 March 2027 for every trust purpose ([Apple](https://github.com/apple/apple-root-program/commit/cd39a393402bfaab4c14a982fffab7a03e223b62)), and Cloudflare reports Windows distrusts them from 23 February 2027 ([Cloudflare](https://blog.cloudflare.com/pq-your-domain/)). Certificates issued before the deadline are not exempt.
+On 3 December 2026 Google said Chrome will stop trusting certificate authority keys that use **ECDSA P-256** from **15 March 2027**, with a full-page warning for affected sites ([Google](https://blog.google/security/keeping-https-connections-safe-in-chrome/)). Microsoft Edge and WebView2 apps follow by the same date ([Microsoft](https://blogs.windows.com/msedgedev/2026/12/04/post-quantum-certificate-changes-coming-to-microsoft-edge/)), Mozilla announced its intent to distrust P-256 root and intermediate certificates in Firefox on the same date ([Mozilla](https://groups.google.com/a/mozilla.org/g/dev-security-policy/c/Hz2eddjL68c)), Apple's root program blocks P-256 CA certificates on 15 March 2027 for every trust purpose ([Apple](https://github.com/apple/apple-root-program/commit/cd39a393402bfaab4c14a982fffab7a03e223b62)), and Cloudflare reports Windows distrusts them from 23 February 2027 ([Cloudflare](https://blog.cloudflare.com/pq-your-domain/)). Certificates issued before the deadline are not exempt.
 
 What decides it is the key of every **certificate authority** in your chain, not your own certificate's key:
 
@@ -194,14 +194,14 @@ npx ai-bot-access cert npmjs.com
 ```
 
 ```text
-HTTPS certificate  Chrome, Edge, Apple: 15 Mar 2027 · Windows: 23 Feb 2027
+HTTPS certificate  Chrome, Edge, Firefox, Apple: 15 Mar 2027 · Windows: 23 Feb 2027
   site          npmjs.com                         ECDSA P-256
   intermediate  WE1                               ECDSA P-256  P-256 CA key
   root          GTS Root R4                       ECDSA P-384
-  ✗ WE1 has a P-256 key. From 15 March 2027 Chrome and Edge show a full-page warning for
-    this chain and Apple devices stop trusting it (Windows from 23 February 2027). Get a
-    certificate from an RSA or P-384 chain before then; certificates issued earlier are
-    not exempt.
+  ✗ WE1 has a P-256 key. From 15 March 2027 Chrome, Edge and Firefox show a full-page
+    warning for this chain and Apple devices stop trusting it (Windows from 23 February
+    2027). Get a certificate from an RSA or P-384 chain before then; certificates issued
+    earlier are not exempt.
 ```
 
 Pass several hosts to check your site, shop, app and API in one go (`--port` for a non-standard port, `--json` for scripts). It exits with `1` when a chain is affected or already fails, so it can run in CI. The normal page check includes the same section; `--strict` makes it fail the run, `--no-cert` skips it.

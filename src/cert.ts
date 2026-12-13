@@ -1,6 +1,7 @@
 // Certificate chain check: will browsers keep trusting this site's HTTPS certificate?
 //
-// From 15 March 2027 Chrome (Google, 3 December 2026), Microsoft Edge and WebView2, and
+// From 15 March 2027 Chrome (Google, 3 December 2026), Microsoft Edge and WebView2, Firefox
+// (Mozilla's intent to distrust, 10 December 2026) and
 // Apple's root program stop trusting certificate authority (CA) keys that use ECDSA
 // P-256; Windows does the same from 23 February 2027. A site is affected when any CA
 // certificate in its chain (intermediate, cross-signed or root) has a P-256 key. The
@@ -18,6 +19,7 @@ export const P256_DEADLINES = [
   { platform: 'Windows', date: '2027-02-23' },
   { platform: 'Chrome', date: '2027-03-15' },
   { platform: 'Edge and WebView2', date: '2027-03-15' },
+  { platform: 'Firefox', date: '2027-03-15' },
   { platform: 'Apple (Safari, iOS, macOS)', date: '2027-03-15' },
 ] as const;
 
@@ -29,7 +31,7 @@ export interface CertInfo {
   issuer: string;
   /** e.g. "ECDSA P-256", "ECDSA P-384", "RSA 2048". */
   key: string;
-  /** A CA certificate with a P-256 key: what Chrome, Edge, Windows and Apple stop trusting. */
+  /** A CA certificate with a P-256 key: what Chrome, Edge, Firefox, Windows and Apple stop trusting. */
   p256Ca: boolean;
   validTo: string;
   /** Not sent by the server; added from the local root store (normal for roots). */

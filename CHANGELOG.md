@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Added
 
-- HTTPS certificate chain check for the 2027 P-256 change. Chrome (from 15 March 2027), Microsoft Edge and WebView2 (by 15 March 2027), Apple's root program (15 March 2027) and Windows (23 February 2027, as reported by Cloudflare) stop trusting certificate authority keys that use ECDSA P-256. `ai-bot-access cert <url...>` reads the chain the server sends, adds the root from Node's root store, shows every certificate with its key type, flags P-256 CA keys and reports certificates that already fail (expired, wrong name, missing intermediate). Several hosts per run, `--port`, `--json`; exits `1` when a chain is affected or failing.
+- HTTPS certificate chain check for the 2027 P-256 change. Chrome (from 15 March 2027), Microsoft Edge and WebView2 (by 15 March 2027), Firefox (Mozilla's intent to distrust, 15 March 2027), Apple's root program (15 March 2027) and Windows (23 February 2027, as reported by Cloudflare) stop trusting certificate authority keys that use ECDSA P-256. `ai-bot-access cert <url...>` reads the chain the server sends, adds the root from Node's root store, shows every certificate with its key type, flags P-256 CA keys and reports certificates that already fail (expired, wrong name, missing intermediate). Several hosts per run, `--port`, `--json`; exits `1` when a chain is affected or failing.
 - The page check includes the same certificate section for https URLs (`report.cert`), with a note in the result line. `--strict` makes an affected or failing chain fail the run; `--no-cert` skips it.
 - `checkCertificateChain()`, `describeChain()`, `completeChain()`, `keyLabel()`, `parseTarget()`, `P256_DEADLINES` and `formatCert()` in the API.
 
