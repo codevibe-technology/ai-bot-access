@@ -13,7 +13,7 @@
 <p align="center">
   <b>Can ChatGPT, Claude, Google and LinkedIn actually read your site?</b><br>
   One command checks 24 AI, search and link-preview bots against your robots.txt <i>and</i> your real server response.<br>
-  Plus your share preview, a bot IP verifier and an access-log report.
+  Plus your share preview, your HTTPS certificate chain (the 2027 P-256 change), a bot IP verifier and an access-log report.
 </p>
 
 <p align="center">
@@ -27,6 +27,7 @@
   <a href="#what-it-checks">What it checks</a> ·
   <a href="#verify-a-bot-ip">Verify an IP</a> ·
   <a href="#read-your-access-logs">Logs</a> ·
+  <a href="#check-your-https-certificate-chain">Certificates</a> ·
   <a href="#use-it-in-ci">CI</a> ·
   <a href="#use-it-from-code">API</a> ·
   <a href="#faq">FAQ</a>
@@ -40,6 +41,7 @@
 npx ai-bot-access https://your-site.com                          # can every bot read this page?
 npx ai-bot-access verify 20.171.206.10 --ua "GPTBot/1.4"          # is this request really GPTBot?
 npx ai-bot-access logs /var/log/nginx/access.log                 # what did the real bots get?
+npx ai-bot-access cert your-site.com api.your-site.com           # will browsers keep trusting the certificate?
 ```
 
 No install, no API key, no account, zero dependencies. Needs Node.js 18.17 or newer.
@@ -72,7 +74,8 @@ And once per page:
 | | Check | Why it matters |
 | --- | --- | --- |
 | 3 | **Share preview** | `og:title`, `og:description`, `og:image` (downloaded: status, type, size, dimensions) and `twitter:card`. Link-preview bots that get a page without `og:image` while a browser's copy has one are flagged. |
-| 4 | **Your host or CDN** | Recognised from response headers (Cloudflare, Vercel, Netlify, Hostinger, Akamai, Fastly, CloudFront, Sucuri, WP Engine, Kinsta, SiteGround, Shopify, Wix, Squarespace), so the fixes point at the right settings page. |
+| 4 | **HTTPS certificate chain** | Every certificate authority in the chain, with its key type. One with an ECDSA P-256 key is flagged: Chrome, Edge, Firefox and Apple stop trusting those on 15 March 2027, Windows on 23 February 2027. Also catches certificates that already fail (expired, wrong name, missing intermediate). See [below](#check-your-https-certificate-chain). |
+| 5 | **Your host or CDN** | Recognised from response headers (Cloudflare, Vercel, Netlify, Hostinger, Akamai, Fastly, CloudFront, Sucuri, WP Engine, Kinsta, SiteGround, Shopify, Wix, Squarespace), so the fixes point at the right settings page. |
 
 ### Supported bots
 
@@ -180,20 +183,50 @@ Problems it reports:
 
 Reads nginx and Apache "combined" logs and JSON lines (Cloudflare Logpush, Vercel log drains and most custom JSON formats), plain or `.gz`. `--no-verify` skips the IP check; `--json` prints everything.
 
+## Check your HTTPS certificate chain
+
+On 3 December 2026 Google said Chrome will stop trusting certificate authority keys that use **ECDSA P-256** from **15 March 2027**, with a full-page warning for affected sites ([Google](https://blog.google/security/keeping-https-connections-safe-in-chrome/)). Microsoft Edge and WebView2 apps follow by the same date ([Microsoft](https://blogs.windows.com/msedgedev/2026/12/04/post-quantum-certificate-changes-coming-to-microsoft-edge/)), Mozilla announced its intent to distrust P-256 root and intermediate certificates in Firefox on the same date ([Mozilla](https://groups.google.com/a/mozilla.org/g/dev-security-policy/c/Hz2eddjL68c)), Apple's root program blocks P-256 CA certificates on 15 March 2027 for every trust purpose ([Apple](https://github.com/apple/apple-root-program/commit/cd39a393402bfaab4c14a982fffab7a03e223b62)), and Cloudflare reports Windows distrusts them from 23 February 2027 ([Cloudflare](https://blog.cloudflare.com/pq-your-domain/)). Certificates issued before the deadline are not exempt.
+
+What decides it is the key of every **certificate authority** in your chain, not your own certificate's key:
+
+```bash
+npx ai-bot-access cert npmjs.com
+```
+
+```text
+HTTPS certificate  Chrome, Edge, Firefox, Apple: 15 Mar 2027 · Windows: 23 Feb 2027
+  site          npmjs.com                         ECDSA P-256
+  intermediate  WE1                               ECDSA P-256  P-256 CA key
+  root          GTS Root R4                       ECDSA P-384
+  ✗ WE1 has a P-256 key. From 15 March 2027 Chrome, Edge and Firefox show a full-page
+    warning for this chain and Apple devices stop trusting it (Windows from 23 February
+    2027). Get a certificate from an RSA or P-384 chain before then; certificates issued
+    earlier are not exempt.
+```
+
+Pass several hosts to check your site, shop, app and API in one go (`--port` for a non-standard port, `--json` for scripts). It exits with `1` when a chain is affected or already fails, so it can run in CI. The normal page check includes the same section; `--strict` makes it fail the run, `--no-cert` skips it.
+
+It reads the chain your server sends, adds the root it chains to from Node's root store, and labels each certificate. Browsers can build a different path from the same certificates (for example through a cross-signed root), so treat a pass as "no P-256 CA in the chain we were sent".
+
+Prefer a browser? The same check runs at [codevibe.in/tools/chrome-certificate-checker](https://codevibe.in/tools/chrome-certificate-checker?utm_source=github&utm_medium=readme&utm_campaign=ai-bot-access&utm_content=cert-section).
+
 ## Usage
 
 ```bash
 npx ai-bot-access <url> [options]
 npx ai-bot-access verify <ip> (--ua <user agent> | --bot <id>) [--json]
 npx ai-bot-access logs <file...> [--no-verify] [--top <n>] [--json]
+npx ai-bot-access cert <url...> [--port <n>] [--json]
 ```
 
 | Option | Description |
 | --- | --- |
 | `--bots <list>` | Bot ids, robots tokens, operators or groups (`ai`, `search`, `social`), comma-separated |
 | `--no-preview` | Skip the share-preview check |
+| `--no-cert` | Skip the HTTPS certificate check |
 | `--json` | Print the full result as JSON |
-| `--strict` | Also fail (exit 1) on robots.txt blocks and on unconfirmed 403s |
+| `--strict` | Also fail (exit 1) on robots.txt blocks, unconfirmed 403s and a certificate chain with a P-256 CA key |
+| `--port <n>` | For `cert`: port to connect to, default `443` |
 | `--timeout <ms>` | Per-request timeout, default `15000` |
 | `--delay <ms>` | Pause between requests, default `250`, so the check does not trip rate limits itself |
 | `--ua <string>` / `--bot <id>` | For `verify`: the request's user agent, or the bot to check against |
@@ -201,7 +234,7 @@ npx ai-bot-access logs <file...> [--no-verify] [--top <n>] [--json]
 | `--list` | Show the supported bots (with `--json` for machine-readable output) |
 | `--no-color` | Plain output (also respects `NO_COLOR`) |
 
-**Exit codes:** `0` no problems · `1` a hidden block was found (check), the IP is spoofed (verify), or a crawler is refused or impersonated (logs) · `2` invalid usage or the site is unreachable.
+**Exit codes:** `0` no problems · `1` a hidden block was found (check), the IP is spoofed (verify), a crawler is refused or impersonated (logs), or a chain has a P-256 CA key or already fails (cert) · `2` invalid usage or the site is unreachable.
 
 ## Use it in CI
 
@@ -233,6 +266,14 @@ const report = await checkAiBotAccess('https://example.com/pricing', { bots: ['a
 
 for (const r of report.results) console.log(r.bot.token, r.verdict, r.reason);
 console.log(report.preview?.issues, report.fixes);
+console.log(report.cert?.status, report.cert?.p256Cas); // 'safe' | 'affected' | 'invalid' | 'unreachable'
+```
+
+```js
+import { checkCertificateChain } from 'ai-bot-access';
+
+const cert = await checkCertificateChain('api.example.com');
+if (cert.status === 'affected') console.log(`Replace before 15 March 2027: ${cert.p256Cas.join(', ')} uses P-256`);
 ```
 
 **Verify crawlers in your own app.** `ai-bot-access/verify` has no Node-only imports, so it works in Next.js middleware and other edge runtimes (reverse DNS is used only where `node:dns` exists). Lists are cached for 24 hours.
