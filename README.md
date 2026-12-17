@@ -206,7 +206,7 @@ HTTPS certificate  Chrome, Edge, Firefox, Apple: 15 Mar 2027 · Windows: 23 Feb 
 
 Pass several hosts to check your site, shop, app and API in one go (`--port` for a non-standard port, `--json` for scripts). It exits with `1` when a chain is affected or already fails, so it can run in CI. The normal page check includes the same section; `--strict` makes it fail the run, `--no-cert` skips it.
 
-It reads the chain your server sends, adds the root it chains to from Node's root store, and labels each certificate. Browsers can build a different path from the same certificates (for example through a cross-signed root), so treat a pass as "no P-256 CA in the chain we were sent".
+It reads the chain your server sends, adds the root it chains to from Node's root store, and labels each certificate. When Node cannot complete the chain (a server that leaves out an intermediate, or a certificate authority newer than Node's root store, such as Let's Encrypt's YR1), it fetches the missing certificate from the address in the certificate, as Chrome does, and verifies again. Trust still has to end at a root in Node's root store. Browsers can build a different path from the same certificates (for example through a cross-signed root), so treat a pass as "no P-256 CA in the chain we were sent".
 
 Prefer a browser? The same check runs at [codevibe.in/tools/chrome-certificate-checker](https://codevibe.in/tools/chrome-certificate-checker?utm_source=github&utm_medium=readme&utm_campaign=ai-bot-access&utm_content=cert-section).
 

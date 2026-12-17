@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { X509Certificate } from 'node:crypto';
-import { completeChain, describeChain, keyLabel, parseTarget } from '../src/cert.js';
+import { completeChain, describeChain, findMissingIssuers, issuerUrls, keyLabel, parseTarget } from '../src/cert.js';
 import { formatCert } from '../src/format.js';
 
 // Real chains captured on 13 December 2026 (public certificates).
@@ -57,4 +57,53 @@ test('formats an affected report', () => {
   assert.match(text, /WE1 has a P-256 key/);
   assert.match(text, /15 March 2027/);
   assert.match(text, /chrome-certificate-checker/);
+});
+
+// tec.gov.in (captured 17 December 2026) sends its certificate and Let's Encrypt YR1, which
+// chains to Root YR. Node 22's root store does not have Root YR yet, so Node alone cannot
+// complete the chain; browsers trust it through the Root YR cross-sign by ISRG Root X1.
+test('completes a chain whose CA is newer than the root store (Let\'s Encrypt YR1)', async () => {
+  const sent = load('tec.gov.in');
+  assert.equal(completeChain(sent).added, 0);
+  const missing = await findMissingIssuers(sent, false);
+  assert.equal(missing.length, 1);
+  assert.match(missing[0].subject, /CN=Root YR/);
+  assert.match(missing[0].issuer, /CN=ISRG Root X1/);
+  const { chain, fetched } = completeChain(sent, missing);
+  assert.equal(fetched, 1);
+  const info = describeChain(chain, sent.length, fetched);
+  assert.deepEqual(
+    info.map((c) => [c.role, c.subject, c.fetched ?? false, c.fromStore ?? false]),
+    [
+      ['site', 'www.tec.gov.in', false, false],
+      ['intermediate', 'YR1', false, false],
+      ['intermediate', 'Root YR', true, false],
+      ['root', 'ISRG Root X1', false, true],
+    ],
+  );
+  assert.equal(info.some((c) => c.p256Ca), false);
+});
+
+test('fetches a missing intermediate from the address in the certificate', async () => {
+  const [leaf, we1] = load('npmjs.com');
+  const urls = issuerUrls(leaf);
+  assert.ok(urls.length > 0);
+  const asked: string[] = [];
+  const missing = await findMissingIssuers([leaf], async (url) => {
+    asked.push(url);
+    return url === urls[0] ? we1 : undefined;
+  });
+  assert.deepEqual(asked, [urls[0]]);
+  assert.equal(missing[0].fingerprint256, we1.fingerprint256);
+  const { chain, fetched } = completeChain([leaf], missing);
+  const info = describeChain(chain, 1, fetched);
+  assert.equal(info[1].fetched, true);
+  assert.equal(info[1].p256Ca, true);
+});
+
+test('ignores a fetched certificate that did not issue the chain', async () => {
+  const [leaf] = load('npmjs.com');
+  const [, , unrelated] = [...load('codevibe.in'), ...load('codevibe.in')];
+  const missing = await findMissingIssuers([leaf], async () => unrelated);
+  assert.equal(missing.length, 0);
 });

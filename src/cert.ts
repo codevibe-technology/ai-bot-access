@@ -9,10 +9,14 @@
 //
 // checkCertificateChain() opens one TLS connection, reads the chain the server sends,
 // adds the root it chains to from Node's root store, and classifies every certificate.
+// When Node cannot complete the chain, it fetches the missing issuer the way Chrome does
+// (from the address in the certificate) and verifies again, so a CA that is newer than
+// Node's root store is not reported as a broken chain.
 
 import net from 'node:net';
 import tls from 'node:tls';
 import { X509Certificate } from 'node:crypto';
+import { KNOWN_INTERMEDIATES } from './intermediates.js';
 
 /** The dates the platforms stop trusting P-256 CA keys. */
 export const P256_DEADLINES = [
@@ -36,6 +40,11 @@ export interface CertInfo {
   validTo: string;
   /** Not sent by the server; added from the local root store (normal for roots). */
   fromStore?: boolean;
+  /**
+   * Not sent by the server; fetched from the issuer address in the certificate (as
+   * Chrome does) or taken from the known cross-signed CAs, to complete the chain.
+   */
+  fetched?: boolean;
   fingerprint256: string;
 }
 
@@ -59,6 +68,8 @@ export interface CertReport {
   daysLeft?: number;
   /** What already fails, or why the site could not be reached. */
   problem?: string;
+  /** Worth fixing, but browsers cope (for example a server that sends only its own certificate). */
+  note?: string;
   /** For an affected chain: the CA certificates with a P-256 key. */
   p256Cas: string[];
 }
@@ -68,6 +79,11 @@ export interface CertOptions {
   port?: number;
   /** Default 15000 ms. */
   timeoutMs?: number;
+  /**
+   * Fetch a missing issuer certificate from the address in the certificate (AIA), as
+   * Chrome does, when Node cannot complete the chain. Default true.
+   */
+  fetchIssuers?: boolean;
 }
 
 const CURVES: Record<string, string> = {
@@ -132,22 +148,134 @@ function inRootStore(x: X509Certificate): boolean {
   });
 }
 
-/** Add the root the last certificate chains to, when the server did not send it. */
-export function completeChain(chain: X509Certificate[]): { chain: X509Certificate[]; added: number } {
-  const last = chain[chain.length - 1];
-  if (!last || selfSigned(last)) return { chain, added: 0 };
-  const root = rootStore().find((r) => {
-    try {
-      return last.checkIssued(r) && last.verify(r.publicKey);
-    } catch {
-      return false;
+function issuedBy(child: X509Certificate, issuer: X509Certificate): boolean {
+  try {
+    return child.checkIssued(issuer) && child.verify(issuer.publicKey);
+  } catch {
+    return false;
+  }
+}
+
+let known: X509Certificate[] | undefined;
+function knownIntermediates(): X509Certificate[] {
+  if (!known) {
+    known = [];
+    for (const pem of KNOWN_INTERMEDIATES) {
+      try {
+        known.push(new X509Certificate(pem));
+      } catch {
+        /* skip */
+      }
     }
+  }
+  return known;
+}
+
+/**
+ * Add what the server did not send: CA certificates from `extra` (fetched or known
+ * intermediates) and then the root the chain ends at, from Node's root store.
+ * `fetched` counts the certificates added from `extra`; `added` counts every added one.
+ */
+export function completeChain(chain: X509Certificate[], extra: X509Certificate[] = []): { chain: X509Certificate[]; added: number; fetched: number } {
+  const out = [...chain];
+  let fetched = 0;
+  for (let hops = 0; hops < 5; hops++) {
+    const last = out[out.length - 1];
+    if (!last || selfSigned(last)) break;
+    const root = rootStore().find((r) => issuedBy(last, r));
+    if (root) {
+      out.push(root);
+      break;
+    }
+    const next = extra.find((x) => !out.some((o) => o.fingerprint256 === x.fingerprint256) && issuedBy(last, x));
+    if (!next) break;
+    out.push(next);
+    fetched++;
+  }
+  return { chain: out, added: out.length - chain.length, fetched };
+}
+
+/** Every link verifies, every certificate is in date, and the chain ends at a root in the store. */
+function pathTrusted(chain: X509Certificate[]): boolean {
+  const now = Date.now();
+  const last = chain[chain.length - 1];
+  if (!last || !inRootStore(last)) return false;
+  return chain.every((x, i) => {
+    const inDate = new Date(x.validFrom).getTime() <= now && now <= new Date(x.validTo).getTime();
+    return inDate && (i === chain.length - 1 || issuedBy(x, chain[i + 1]));
   });
-  return root ? { chain: [...chain, root], added: 1 } : { chain, added: 0 };
+}
+
+/** The "CA Issuers" addresses in a certificate's Authority Information Access extension. */
+export function issuerUrls(cert: X509Certificate): string[] {
+  return (cert.infoAccess ?? '')
+    .split('\n')
+    .map((l) => /^CA Issuers - URI:(\S+)/.exec(l.trim())?.[1])
+    .filter((u): u is string => !!u && /^https?:\/\//i.test(u));
+}
+
+export type IssuerFetcher = (url: string) => Promise<X509Certificate | undefined>;
+
+const MAX_ISSUER_BYTES = 64 * 1024;
+
+/** Download a CA certificate (DER or PEM) from an AIA address. */
+export const fetchIssuerCert: IssuerFetcher = async (url) => {
+  try {
+    const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(5000) });
+    if (!res.ok || !res.body) return undefined;
+    const reader = res.body.getReader();
+    const parts: Uint8Array[] = [];
+    let size = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > MAX_ISSUER_BYTES) {
+        await reader.cancel();
+        return undefined;
+      }
+      parts.push(value);
+    }
+    return new X509Certificate(Buffer.concat(parts));
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * The CA certificates missing above the last certificate the server sent: first from the
+ * known cross-signed CAs, then from the issuer address in each certificate (up to 3
+ * downloads). Self-signed certificates are never returned, so nothing here can become a
+ * trust anchor: trust still has to end at a root in Node's root store.
+ */
+export async function findMissingIssuers(sent: X509Certificate[], fetcher: IssuerFetcher | false = fetchIssuerCert): Promise<X509Certificate[]> {
+  const found: X509Certificate[] = [];
+  let cur = sent[sent.length - 1];
+  let downloads = 0;
+  for (let hops = 0; cur && hops < 4; hops++) {
+    if (selfSigned(cur) || rootStore().some((r) => issuedBy(cur, r))) break;
+    let next = knownIntermediates().find((x) => issuedBy(cur, x));
+    if (!next && fetcher) {
+      for (const url of issuerUrls(cur)) {
+        if (downloads >= 3) break;
+        downloads++;
+        const x = await fetcher(url);
+        if (x && issuedBy(cur, x)) {
+          next = x;
+          break;
+        }
+      }
+    }
+    const add = next;
+    if (!add || selfSigned(add) || [...sent, ...found].some((o) => o.fingerprint256 === add.fingerprint256)) break;
+    found.push(add);
+    cur = add;
+  }
+  return found;
 }
 
 /** Classify a chain, site certificate first. Pure: no network. */
-export function describeChain(chain: X509Certificate[], sentCount = chain.length): CertInfo[] {
+export function describeChain(chain: X509Certificate[], sentCount = chain.length, fetchedCount = 0): CertInfo[] {
   return chain.map((x, i) => {
     const { label, p256 } = keyLabel(x);
     return {
@@ -158,7 +286,7 @@ export function describeChain(chain: X509Certificate[], sentCount = chain.length
       p256Ca: i > 0 && p256,
       validTo: new Date(x.validTo).toISOString(),
       fingerprint256: x.fingerprint256,
-      ...(i >= sentCount ? { fromStore: true } : {}),
+      ...(i >= sentCount + fetchedCount ? { fromStore: true } : i >= sentCount ? { fetched: true } : {}),
     };
   });
 }
@@ -175,11 +303,15 @@ const PROBLEMS: Record<string, string> = {
   CERT_HAS_EXPIRED: 'The certificate has expired.',
   DEPTH_ZERO_SELF_SIGNED_CERT: 'The certificate is self-signed, so browsers do not trust it.',
   SELF_SIGNED_CERT_IN_CHAIN: 'The chain ends in a root browsers do not trust.',
-  UNABLE_TO_VERIFY_LEAF_SIGNATURE: 'The server does not send its intermediate certificate, so some browsers and apps cannot verify it.',
-  UNABLE_TO_GET_ISSUER_CERT_LOCALLY: 'The server does not send its intermediate certificate, so some browsers and apps cannot verify it.',
+  UNABLE_TO_VERIFY_LEAF_SIGNATURE: 'The chain is incomplete: the server does not send an intermediate certificate and it could not be fetched, so some browsers and apps cannot verify it.',
+  UNABLE_TO_GET_ISSUER_CERT_LOCALLY: 'The chain is incomplete: the server does not send an intermediate certificate and it could not be fetched, so some browsers and apps cannot verify it.',
+  UNABLE_TO_GET_ISSUER_CERT: 'The chain does not lead to a root that browsers trust.',
   CERT_NOT_YET_VALID: 'The certificate is not valid yet (check the server clock).',
   CERT_REVOKED: 'The certificate has been revoked.',
 };
+
+/** Errors that only mean "Node could not find the issuer": worth completing the chain. */
+const MISSING_ISSUER = new Set(['UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY', 'UNABLE_TO_GET_ISSUER_CERT']);
 
 const isIpLike = (host: string) => net.isIP(host) !== 0;
 
@@ -190,9 +322,12 @@ interface Peer {
   hostError?: string;
 }
 
-function handshake(host: string, port: number, timeoutMs: number): Promise<Peer> {
+function handshake(host: string, port: number, timeoutMs: number, extraCas: X509Certificate[] = []): Promise<Peer> {
   return new Promise((resolve, reject) => {
-    const socket = tls.connect({ host, port, servername: isIpLike(host) ? undefined : host, rejectUnauthorized: false, ALPNProtocols: ['http/1.1'] });
+    // Extra CA certificates are intermediates, never self-signed: without partial-chain
+    // verification (Node's default) they only help build a path to a root in the store.
+    const ca = extraCas.length ? [...tls.rootCertificates, ...extraCas.map((x) => x.toString())] : undefined;
+    const socket = tls.connect({ host, port, servername: isIpLike(host) ? undefined : host, rejectUnauthorized: false, ALPNProtocols: ['http/1.1'], ...(ca ? { ca } : {}) });
     const fail = (msg: string) => {
       socket.destroy();
       reject(new Error(msg));
@@ -238,9 +373,25 @@ export async function checkCertificateChain(target: string, options: CertOptions
   } catch (e) {
     return { ...base, status: 'unreachable', problem: `No TLS connection to ${host}:${port}: ${(e as Error).message}.` };
   }
+  let extra: X509Certificate[] = [];
+  if (!peer.authorized && peer.authError && MISSING_ISSUER.has(peer.authError)) {
+    // Node's root store may simply be older than the CA, or the server left out an
+    // intermediate that browsers fetch themselves. Complete the chain, then verify again.
+    extra = await findMissingIssuers(peer.certs, options.fetchIssuers === false ? false : fetchIssuerCert);
+    if (extra.length) {
+      try {
+        const again = await handshake(host, port, options.timeoutMs ?? 15000, extra);
+        peer = { ...peer, authorized: again.authorized, authError: again.authError };
+      } catch {
+        // The second connection failed (network). Accept the chain only if every link
+        // verifies, every certificate is in date and it ends at a root in the store.
+        if (pathTrusted(completeChain(peer.certs, extra).chain)) peer = { ...peer, authorized: true, authError: undefined };
+      }
+    }
+  }
   const sent = peer.certs.length;
-  const { chain: full } = completeChain(peer.certs);
-  const chain = describeChain(full, sent);
+  const { chain: full, fetched } = completeChain(peer.certs, extra);
+  const chain = describeChain(full, sent, fetched);
   const leaf = full[0];
   const problem = peer.hostError
     ? `The certificate is not issued for ${host}.`
@@ -248,6 +399,12 @@ export async function checkCertificateChain(target: string, options: CertOptions
       ? PROBLEMS[peer.authError] ?? `Browsers would reject this certificate today (${peer.authError}).`
       : undefined;
   const p256Cas = chain.filter((c) => c.p256Ca).map((c) => c.subject);
+  // Only the site certificate was sent and an intermediate had to be fetched: browsers
+  // cope, but many apps, API clients and older devices do not fetch missing certificates.
+  const note =
+    !problem && sent === 1 && fetched > 0
+      ? 'The server sends only its own certificate, not the intermediate. Browsers fetch it themselves, but some apps, API clients and older devices cannot. Install the full chain (certificate plus intermediate) on the server.'
+      : undefined;
   return {
     ...base,
     status: problem ? 'invalid' : p256Cas.length ? 'affected' : 'safe',
@@ -256,5 +413,6 @@ export async function checkCertificateChain(target: string, options: CertOptions
     daysLeft: Math.floor((new Date(leaf.validTo).getTime() - Date.now()) / 86400000),
     p256Cas,
     ...(problem ? { problem } : {}),
+    ...(note ? { note } : {}),
   };
 }

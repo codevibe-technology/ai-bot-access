@@ -4,9 +4,19 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## Unreleased
 
+### Added
+
+- `findMissingIssuers()`, `issuerUrls()` and `fetchIssuerCert()` in the API, and `fetchIssuers` in the `cert` options (default `true`; `false` never downloads anything).
+
 ### Changed
 
 - README banner updated for 0.3: both commands (page check and `cert`) and a certificate chain example beside the bot list. npm shows the same image, since it reads the README images from the repository.
+
+### Fixed
+
+- `cert` no longer reports a working chain as broken when its certificate authority is newer than Node's root store. Sites on Let's Encrypt's newer intermediates (for example YR1, which chains to Root YR) were shown as "the server does not send its intermediate certificate", although every browser trusts them. When Node cannot complete a chain, the check now finds the missing certificate the way browsers do: from the known Let's Encrypt cross-signs, or from the issuer address in the certificate (as Chrome does), then verifies again. Trust still has to end at a root in Node's root store; downloaded certificates are never used as roots. They are marked in the output and as `fetched` in the JSON.
+- A chain that really is incomplete now says the missing intermediate could not be fetched either.
+- A server that sends only its own certificate (no intermediate) is now a note, not a failure, when the intermediate can be fetched: browsers cope, but some apps and older devices do not. The note is in the output and in `note` in the JSON.
 
 ## [0.3.0] - 2026-12-13
 

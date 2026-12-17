@@ -113,16 +113,18 @@ function certLines(cert: CertReport, c: ReturnType<typeof paint>): string[] {
   }
   for (const x of cert.chain) {
     const style: Style = x.p256Ca ? 'red' : 'gray';
-    out.push(`  ${c('gray', pad(x.role, 14))}${pad(x.subject, 34)}${c(style, x.key + (x.p256Ca ? '  P-256 CA key' : ''))}${x.fromStore ? c('gray', '  (from root store)') : ''}`);
+    out.push(`  ${c('gray', pad(x.role, 14))}${pad(x.subject, 34)}${c(style, x.key + (x.p256Ca ? '  P-256 CA key' : ''))}${x.fromStore ? c('gray', '  (from root store)') : x.fetched ? c('gray', '  (not sent by the server; fetched)') : ''}`);
   }
   const facts = [cert.issuerOrg, typeof cert.daysLeft === 'number' ? `expires in ${cert.daysLeft} days` : undefined].filter(Boolean).join(' · ');
   if (cert.status === 'safe') {
     out.push(`  ${c('green', '✓')} No P-256 certificate authority in the chain, so the 2027 changes do not affect it.${facts ? c('gray', `  ${facts}`) : ''}`);
+    if (cert.note) out.push(`  ${c('yellow', '!')} ${wrap(cert.note, 86, '    ')}`);
   } else if (cert.status === 'affected') {
     out.push(
       `  ${c('red', '✗')} ${wrap(`${cert.p256Cas.join(', ')} ${cert.p256Cas.length > 1 ? 'have' : 'has'} a P-256 key. From 15 March 2027 Chrome, Edge and Firefox show a full-page warning for this chain and Apple devices stop trusting it (Windows from 23 February 2027). Get a certificate from an RSA or P-384 chain before then; certificates issued earlier are not exempt.`, 86, '    ')}`,
     );
     if (facts) out.push(`    ${c('gray', facts)}`);
+    if (cert.note) out.push(`  ${c('yellow', '!')} ${wrap(cert.note, 86, '    ')}`);
   } else {
     out.push(`  ${c('red', '✗')} ${wrap(`${cert.problem} Browsers may already show a warning.`, 86, '    ')}`);
     if (cert.p256Cas.length) out.push(`    ${wrap(`Also: ${cert.p256Cas.join(', ')} has a P-256 key, which Chrome, Edge, Firefox and Apple stop trusting on 15 March 2027.`, 86, '    ')}`);
