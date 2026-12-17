@@ -4,7 +4,7 @@ export { checkAiBotAccess, PROBLEM_VERDICTS } from './check.js';
 export type { BotResult, CheckOptions, PageCheck, Report, RobotsCheck, Verdict, Baseline } from './check.js';
 export { isAllowed, parseRobots, rulesFor } from './robots.js';
 export type { ParsedRobots, RobotsDecision, RobotsGroup, RobotsRule } from './robots.js';
-export { checkCertificateChain, completeChain, describeChain, keyLabel, parseTarget, P256_DEADLINES } from './cert.js';
+export { checkCertificateChain, completeChain, describeChain, findMissingIssuers, fetchIssuerCert, issuerUrls, keyLabel, parseTarget, P256_DEADLINES } from './cert.js';
 export type { CertInfo, CertOptions, CertReport, CertRole, CertStatus } from './cert.js';
 export { checkPreview, parsePreviewTags, imageSize } from './preview.js';
 export type { PreviewCheck, PreviewImage, PreviewIssue, PreviewTags } from './preview.js';
