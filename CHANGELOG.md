@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## Unreleased
 
+## [0.3.1] - 2026-12-17
+
 ### Added
 
 - `findMissingIssuers()`, `issuerUrls()` and `fetchIssuerCert()` in the API, and `fetchIssuers` in the `cert` options (default `true`; `false` never downloads anything).
